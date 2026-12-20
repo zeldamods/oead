@@ -55,6 +55,35 @@ def test_deeply_nested_text():
         oead.byml.from_text(nested_arrays_text(MAX_NESTING_DEPTH + 1))
 
 
+def fanned_out_document(levels):
+    body = b""
+    for i in range(levels):
+        next_offset = 0x10 + 16 * (i + 1)
+        body += array_header(2) + bytes([0xC0, 0xC0, 0, 0])
+        body += struct.pack("<II", next_offset, next_offset)
+    body += array_header(0)
+    return binary_document(body)
+
+
+def test_containers_shared_exponentially():
+    with pytest.raises(oead.InvalidDataError, match="too many nodes"):
+        oead.byml.from_binary(fanned_out_document(16))
+
+
+def test_shared_containers():
+    rail = oead.byml.Hash({"Translate": oead.byml.Array([oead.F32(0.0)] * 3)})
+    for i in range(10):
+        rail = oead.byml.Hash({
+            "Links": oead.byml.Hash({"NextPoint": oead.byml.Array([rail])}),
+            "Translate": oead.byml.Array([oead.F32(float(i))] * 3),
+        })
+    document = oead.byml.Hash({"Rails": oead.byml.Array([rail] * 50)})
+
+    data = oead.byml.to_binary(document, False, 2)
+
+    assert oead.byml.from_binary(data) == document
+
+
 @pytest.mark.parametrize("text", ["- !u", "- !l", "- !ul", "!ul"])
 def test_empty_tagged_integer(text):
     with pytest.raises(RuntimeError):

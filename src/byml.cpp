@@ -225,6 +225,10 @@ private:
   u64 m_base = 0;
 };
 
+// Every reference to a shared container is loaded as a separate copy, so a few hundred bytes can
+// expand into billions of nodes. Game files create under one node per byte.
+constexpr size_t MaxNodesPerInputByte = 16;
+
 class Parser {
 public:
   Parser(std::span<const u8> data) {
@@ -238,6 +242,7 @@ public:
       throw InvalidDataError("Invalid magic");
 
     m_reader = {data, endianness};
+    m_remaining_nodes = MaxNodesPerInputByte * data.size();
 
     const u16 version = *m_reader.Read<u16>(offsetof(ResHeader, version));
     if (!IsValidVersion(version))
@@ -448,6 +453,9 @@ private:
       throw InvalidDataError("Invalid container node: refers to itself or to one of its ancestors");
     if (m_container_path.size() >= Byml::MaxNestingDepth)
       throw InvalidDataError("Invalid container node: nested too deeply");
+    if (*num_entries > m_remaining_nodes)
+      throw InvalidDataError("Invalid container node: too many nodes for the size of the document");
+    m_remaining_nodes -= *num_entries;
     m_container_path.push_back(offset);
     util::ScopeGuard path_guard{[this] { m_container_path.pop_back(); }};
 
@@ -489,6 +497,7 @@ private:
   StringTableParser m_string_table;
   u32 m_root_node_offset;
   std::vector<u32> m_container_path;
+  size_t m_remaining_nodes;
 };
 
 template <typename Value, typename T>
