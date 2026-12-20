@@ -33,7 +33,6 @@
 #include <oead/util/bit_utils.h>
 #include <oead/util/iterator_utils.h>
 #include <oead/util/variant_utils.h>
-#include "oead/errors.h"
 
 namespace oead {
 
@@ -456,7 +455,7 @@ private:
     case NodeType::OrderedHash:
       return ParseHashNode<true>(offset, *num_entries);
     default:
-      throw InvalidDataError("Invalid container node: must be array, Hash, or hash");
+      throw InvalidDataError("Invalid container node: must be an array or a hash");
     }
   }
 

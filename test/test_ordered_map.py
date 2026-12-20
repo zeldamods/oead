@@ -131,19 +131,6 @@ def test_nested_ordered_hash():
     assert all(k1 == k2 for k1, k2 in zip(serialized.keys(), ordered.keys()))
     assert all(serialized[key] == ordered[key] for key in serialized.keys())
 
-def test_nested_ordered_hash():
-    ordered = oead.byml.OrderedHash({
-        "1" : oead.byml.OrderedHash({
-            "1" : oead.U32(1)
-        }),
-        "2" : oead.byml.OrderedHash({
-            "2" : oead.U32(2)
-        }),
-    })
-    serialized = oead.byml.from_binary(oead.byml.to_binary(ordered, False, 10))
-    assert all(k1 == k2 for k1, k2 in zip(serialized.keys(), ordered.keys()))
-    assert all(serialized[key] == ordered[key] for key in serialized.keys())
-
 def test_ordered_hash_dedupe():
     expected = bytes([
         0x59, 0x42, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00,
