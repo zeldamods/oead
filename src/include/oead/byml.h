@@ -265,6 +265,11 @@ public:
     }
   }
 
+  /// Documents with containers nested deeper than this are rejected when loaded.
+  /// Loading and serializing recurse once per level; at this depth they use under half of a
+  /// 1 MiB stack.
+  static constexpr int MaxNestingDepth = 256;
+
   /// Load a document from binary data.
   static Byml FromBinary(std::span<const u8> data);
   /// Load a document from YAML text.
