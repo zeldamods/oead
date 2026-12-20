@@ -13,6 +13,12 @@ def test_zero_aligned_binary():
         oead.byml.to_binary(oead.byml.AlignedBinary(b"", oead.U32(0)), False, 10)
 
 
+def test_zero_aligned_binary_in_container():
+    data = oead.byml.Hash({"a": oead.byml.AlignedBinary(b"x", oead.U32(0))})
+    with pytest.raises(oead.InvalidDataError):
+        oead.byml.to_binary(data, False, 10)
+
+
 def test_empty_binary_at_end_of_file():
     data = oead.byml.Hash({"a": oead.Bytes(b"")})
     assert roundtrip(data) == data
@@ -20,6 +26,11 @@ def test_empty_binary_at_end_of_file():
 
 def test_empty_aligned_binary_at_end_of_file():
     data = oead.byml.Hash({"a": oead.byml.AlignedBinary(b"", oead.U32(4))})
+    assert roundtrip(data) == data
+
+
+def test_non_power_of_two_alignment():
+    data = oead.byml.Hash({"a": oead.byml.AlignedBinary(b"abc", oead.U32(3))})
     assert roundtrip(data) == data
 
 

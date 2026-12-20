@@ -22,6 +22,8 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <string_view>
 
@@ -500,6 +502,12 @@ struct WriteContext {
         for (const auto& value : data.GetArray())
           self(self, value);
         break;
+      case Byml::Type::AlignedBinary: {
+        const size_t align = data.GetAlignedBinary().align;
+        if (align == 0 || align > std::numeric_limits<u32>::max())
+          throw InvalidDataError("Aligned binary alignment must be between 1 and 0xffffffff");
+        break;
+      }
       case Byml::Type::MonoTypedArray: {
         const auto& array = data.GetMonoTypedArray();
         for (const auto& value : array.elements) {
@@ -558,13 +566,7 @@ struct WriteContext {
       writer.WriteBytes(data.GetBinary());
       return;
     case Byml::Type::AlignedBinary:
-      if (data.GetAlignedBinary().align == 0)
-        throw InvalidDataError("Aligned binary with alignment of zero");
-      // The size and alignment are written in the 8 bytes before the aligned data buffer
-      // To compensate, we need to move the writer forward by 8 bytes first before aligning
-      // Since we have a u32 size + align, we should align up to a minimum of 4 bytes
-      writer.Seek(
-          util::AlignUp(writer.Tell() + 8, std::max(data.GetAlignedBinary().align, size_t(4))) - 8);
+      writer.Seek(GetAlignedBinaryNodeOffset(data.GetAlignedBinary()));
       writer.Write(static_cast<u32>(data.GetAlignedBinary().data.size()));
       writer.Write(static_cast<u32>(data.GetAlignedBinary().align));
       writer.WriteBytes(data.GetAlignedBinary().data);
@@ -744,13 +746,9 @@ struct WriteContext {
           // unaligned reads so compatiblity I guess
           writer.AlignUp(4);
         }
-        // See note above about alignment
-        const size_t offset =
-            type != Byml::Type::AlignedBinary ?
-                writer.Tell() :
-                util::AlignUp(writer.Tell() + 8,
-                              std::max(node.data->GetAlignedBinary().align, size_t(4))) -
-                    8;
+        const size_t offset = type != Byml::Type::AlignedBinary ?
+                                  writer.Tell() :
+                                  GetAlignedBinaryNodeOffset(node.data->GetAlignedBinary());
         writer.RunAt(node.offset_in_container, [&](size_t) { writer.Write<u32>(offset); });
         non_inline_node_data.emplace(*node.data, offset);
         if (IsContainerType(type))
@@ -759,6 +757,12 @@ struct WriteContext {
           WriteValueNode(*node.data);
       }
     }
+  }
+
+  /// The data follows an 8-byte header (u32 size and u32 alignment) that must itself be
+  /// 4-byte aligned, so the data offset has to be a multiple of both 4 and the alignment.
+  size_t GetAlignedBinaryNodeOffset(const Byml::AlignedBinary& binary) const {
+    return util::AlignUp(writer.Tell() + 8, std::lcm(binary.align, size_t(4))) - 8;
   }
 
   void WriteRootNode(const Byml& data) {
@@ -774,10 +778,7 @@ struct WriteContext {
         writer.Write<u32>(0);
 
         if (type == Byml::Type::AlignedBinary) {
-          //  Don't seek here since WriteValueNode will align the writer for us
-          const size_t value_offset =
-              util::AlignUp(writer.Tell() + 8, std::max(data.GetAlignedBinary().align, size_t(4))) -
-              8;
+          const size_t value_offset = GetAlignedBinaryNodeOffset(data.GetAlignedBinary());
           writer.RunAt(offset, [&](size_t) { writer.Write<u32>(value_offset); });
         } else {
           if (IsLongType(type))
