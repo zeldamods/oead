@@ -281,14 +281,16 @@ Byml ParseYamlNode(ryml::ConstNodeRef node) {
     }
 
     if (tag == "!aligned_binary" || tag == "!!file") {
-      const auto align = yml::RymlGetMapItem(node, "Alignment");
-      const auto data = yml::RymlGetMapItem(node, "Data");
-      return Byml::AlignedBinary{
-          byml::ScalarToValue(yml::RymlGetValTag(data), yml::ParseScalar(data, byml::RecognizeTag))
-              .GetBinary(),
-          byml::ScalarToValue(yml::RymlGetValTag(align),
-                              yml::ParseScalar(align, byml::RecognizeTag))
-              .GetUInt()};
+      const auto align_node = yml::RymlGetMapItem(node, "Alignment");
+      const auto data_node = yml::RymlGetMapItem(node, "Data");
+      Byml data = byml::ScalarToValue(yml::RymlGetValTag(data_node),
+                                      yml::ParseScalar(data_node, byml::RecognizeTag));
+      if (data.GetType() != Byml::Type::Binary)
+        throw InvalidDataError("AlignedBinary Data field must be binary data");
+      const u32 align = byml::ScalarToValue(yml::RymlGetValTag(align_node),
+                                            yml::ParseScalar(align_node, byml::RecognizeTag))
+                            .GetUInt();
+      return Byml::AlignedBinary{std::move(data.GetBinary()), align};
     }
 
     // Other tags (such as !!map) are ignored for compatibility with documents that older versions

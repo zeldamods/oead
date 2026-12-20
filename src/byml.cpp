@@ -22,7 +22,6 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
-#include <limits>
 #include <numeric>
 #include <stdexcept>
 #include <string_view>
@@ -497,12 +496,10 @@ struct WriteContext {
         for (const auto& value : data.GetArray())
           self(self, value);
         break;
-      case Byml::Type::AlignedBinary: {
-        const size_t align = data.GetAlignedBinary().align;
-        if (align == 0 || align > std::numeric_limits<u32>::max())
-          throw InvalidDataError("Aligned binary alignment must be between 1 and 0xffffffff");
+      case Byml::Type::AlignedBinary:
+        if (data.GetAlignedBinary().align == 0)
+          throw InvalidDataError("Aligned binary with alignment of zero");
         break;
-      }
       case Byml::Type::MonoTypedArray: {
         const auto& array = data.GetMonoTypedArray();
         for (const auto& value : array.elements) {
@@ -563,7 +560,7 @@ struct WriteContext {
     case Byml::Type::AlignedBinary:
       writer.Seek(GetAlignedBinaryNodeOffset(data.GetAlignedBinary()));
       writer.Write(static_cast<u32>(data.GetAlignedBinary().data.size()));
-      writer.Write(static_cast<u32>(data.GetAlignedBinary().align));
+      writer.Write(data.GetAlignedBinary().align);
       writer.WriteBytes(data.GetAlignedBinary().data);
       return;
     case Byml::Type::Bool:
@@ -757,7 +754,7 @@ struct WriteContext {
   /// The data follows an 8-byte header (u32 size and u32 alignment) that must itself be
   /// 4-byte aligned, so the data offset has to be a multiple of both 4 and the alignment.
   size_t GetAlignedBinaryNodeOffset(const Byml::AlignedBinary& binary) const {
-    return util::AlignUp(writer.Tell() + 8, std::lcm(binary.align, size_t(4))) - 8;
+    return util::AlignUp(writer.Tell() + 8, std::lcm(size_t(binary.align), size_t(4))) - 8;
   }
 
   void WriteRootNode(const Byml& data) {

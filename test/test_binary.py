@@ -42,3 +42,15 @@ def test_binary_size_past_end_of_file():
         binary = struct.pack("<I", size) + b"zzzz"
         with pytest.raises(oead.InvalidDataError):
             oead.byml.from_binary(header + key_table + root + binary)
+
+
+def test_alignment_must_fit_in_32_bits():
+    binary = oead.byml.AlignedBinary()
+    with pytest.raises(TypeError):
+        binary.alignment = 2**32
+
+
+def test_aligned_binary_text_data_must_be_binary():
+    with pytest.raises(oead.InvalidDataError):
+        oead.byml.from_text("!aligned_binary {Alignment: !u 4, Data: YWJj}")
+

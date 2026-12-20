@@ -116,7 +116,7 @@ public:
 
   struct AlignedBinary {
     std::vector<u8> data;
-    std::size_t align = 1;
+    u32 align = 1;
 
     OEAD_DEFINE_FIELDS(AlignedBinary, data, align);
   };
