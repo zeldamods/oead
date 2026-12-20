@@ -1,3 +1,5 @@
+import struct
+
 import oead
 
 
@@ -11,3 +13,14 @@ def test_truncate_str_table():
     assert oead.byml.from_binary(data) == oead.byml.Hash({ "foo" : "bar" })
     parsed = oead.byml.from_binary(data[:-2])
     assert parsed.get("foo") == "ba"
+
+def relocated_key_table_document(base):
+    header = b"YB" + struct.pack("<HIII", 10, 0x10, 0, 0x28)
+    key_table = bytes([0xC5, 1, 0, 0]) + struct.pack("<QII", base, 0x14, 0x16) + b"a\0\0\0"
+    root = bytes([0xC1, 1, 0, 0, 0, 0, 0, 0xD1]) + struct.pack("<i", 5)
+    return header + key_table + root
+
+
+def test_relocated_str_table_with_zero_base():
+    data = relocated_key_table_document(base=0)
+    assert oead.byml.from_binary(data) == oead.byml.Hash({"a": oead.S32(5)})

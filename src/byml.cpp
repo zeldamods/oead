@@ -179,7 +179,11 @@ public:
         !num_entries)
       throw InvalidDataError("Invalid string table");
     if (*type == NodeType::RelocatedStringTable) {
-      m_base = *reader.Read<u64>();
+      const auto base = reader.Read<u64>();
+      if (!base)
+        throw InvalidDataError("Invalid string table: failed to read base offset");
+      m_is_relocated = true;
+      m_base = *base;
     }
     m_size = *num_entries;
   }
@@ -189,7 +193,7 @@ public:
       throw std::out_of_range("Invalid string table entry index");
 
     const auto rel_offset =
-        reader.Read<u32>(m_offset + 4 + (m_base ? sizeof(u64) : 0) + sizeof(u32) * idx);
+        reader.Read<u32>(m_offset + 4 + (m_is_relocated ? sizeof(u64) : 0) + sizeof(u32) * idx);
     // This is safe even for idx = N - 1 since the offset array has N+1 elements.
     const auto next_rel_offset = reader.Read<u32>();
     if (!rel_offset || !next_rel_offset)
@@ -205,6 +209,7 @@ public:
 private:
   u32 m_offset = 0;
   u32 m_size = 0;
+  bool m_is_relocated = false;
   u64 m_base = 0;
 };
 
