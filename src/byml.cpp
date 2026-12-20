@@ -179,7 +179,10 @@ public:
         !num_entries)
       throw InvalidDataError("Invalid string table");
     if (*type == NodeType::RelocatedStringTable) {
-      const auto base = reader.Read<u64>();
+      // The first string offset also locates the base that is added to every string offset.
+      const auto first_offset = reader.Read<u32>();
+      const auto base =
+          first_offset ? reader.Read<u64>(size_t(offset) + *first_offset) : std::nullopt;
       if (!base)
         throw InvalidDataError("Invalid string table: failed to read base offset");
       m_is_relocated = true;
@@ -192,8 +195,15 @@ public:
     if (idx >= m_size)
       throw std::out_of_range("Invalid string table entry index");
 
-    const auto rel_offset =
-        reader.Read<u32>(m_offset + 4 + (m_is_relocated ? sizeof(u64) : 0) + sizeof(u32) * idx);
+    const auto rel_offset = reader.Read<u32>(m_offset + 4 + 4 * idx);
+    // Games read relocated strings up to their null terminator without using the next offset,
+    // so it is not known whether these tables have an end offset.
+    if (m_is_relocated) {
+      if (!rel_offset)
+        throw InvalidDataError("Invalid string table: failed to read offsets");
+      return reader.ReadString(m_offset + m_base + *rel_offset);
+    }
+
     // This is safe even for idx = N - 1 since the offset array has N+1 elements.
     const auto next_rel_offset = reader.Read<u32>();
     if (!rel_offset || !next_rel_offset)

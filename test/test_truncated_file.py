@@ -14,13 +14,21 @@ def test_truncate_str_table():
     parsed = oead.byml.from_binary(data[:-2])
     assert parsed.get("foo") == "ba"
 
-def relocated_key_table_document(base):
-    header = b"YB" + struct.pack("<HIII", 10, 0x10, 0, 0x28)
-    key_table = bytes([0xC5, 1, 0, 0]) + struct.pack("<QII", base, 0x14, 0x16) + b"a\0\0\0"
+def relocated_key_table_document(key_table):
+    header = b"YB" + struct.pack("<HIII", 10, 0x10, 0, 0x10 + len(key_table))
     root = bytes([0xC1, 1, 0, 0, 0, 0, 0, 0xD1]) + struct.pack("<i", 5)
     return header + key_table + root
 
 
-def test_relocated_str_table_with_zero_base():
-    data = relocated_key_table_document(base=0)
+def test_relocated_str_table():
+    # As in TotK's reader: the first string offset also points at the base, and each string is
+    # at table + base + offset.
+    key_table = bytes([0xC5, 1, 0, 0]) + struct.pack("<IIQ", 0xC, 0xE, 8) + b"a\0\0\0"
+    data = relocated_key_table_document(key_table)
+    assert oead.byml.from_binary(data) == oead.byml.Hash({"a": oead.S32(5)})
+
+
+def test_relocated_str_table_without_end_offset():
+    key_table = bytes([0xC5, 1, 0, 0]) + struct.pack("<IQ", 0x8, 8) + b"a\0\0\0"
+    data = relocated_key_table_document(key_table)
     assert oead.byml.from_binary(data) == oead.byml.Hash({"a": oead.S32(5)})
