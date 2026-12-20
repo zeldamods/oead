@@ -103,8 +103,8 @@ def test_nested_ordered_hash32():
         }),
     })
     serialized = oead.byml.from_binary(oead.byml.to_binary(hash32, False, 10))
-    assert all(k1 == k2 for k1, k2 in zip(serialized.keys(), hash32.keys()))
-    assert all(serialized[key] == hash32[key] for key in serialized.keys())
+    assert list(serialized.keys()) == list(hash32.keys())
+    assert all(serialized[key] == hash32[key] for key in hash32.keys())
 
 def test_nested_ordered_hash64():
     hash64 = oead.byml.OrderedHash64({
@@ -116,8 +116,8 @@ def test_nested_ordered_hash64():
         }),
     })
     serialized = oead.byml.from_binary(oead.byml.to_binary(hash64, False, 10))
-    assert all(k1 == k2 for k1, k2 in zip(serialized.keys(), hash64.keys()))
-    assert all(serialized[key] == hash64[key] for key in serialized.keys())
+    assert list(serialized.keys()) == list(hash64.keys())
+    assert all(serialized[key] == hash64[key] for key in hash64.keys())
 
 def test_nested_ordered_hash():
     ordered = oead.byml.OrderedHash({
@@ -129,8 +129,8 @@ def test_nested_ordered_hash():
         }),
     })
     serialized = oead.byml.from_binary(oead.byml.to_binary(ordered, False, 10))
-    assert all(k1 == k2 for k1, k2 in zip(serialized.keys(), ordered.keys()))
-    assert all(serialized[key] == ordered[key] for key in serialized.keys())
+    assert list(serialized.keys()) == list(ordered.keys())
+    assert all(serialized[key] == ordered[key] for key in ordered.keys())
 
 def test_ordered_hash_dedupe():
     expected = bytes([
