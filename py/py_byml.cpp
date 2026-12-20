@@ -19,7 +19,11 @@
 
 #include <functional>
 #include <map>
+#include <optional>
 #include <span>
+#include <stdexcept>
+#include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -104,6 +108,111 @@ static auto BorrowByml(Callable&& callable) {
   };
 }
 
+template <typename Convert>
+static void ConvertStrings(Byml& node, const Convert& convert);
+
+// tsl::ordered_map only gives mutable access to values through iterator::value().
+template <typename Iterator>
+static Byml& MappedValue(Iterator it) {
+  if constexpr (requires { it.value(); })
+    return it.value();
+  else
+    return it->second;
+}
+
+template <typename Map, typename Convert>
+static void ConvertMapValues(Map& map, const Convert& convert) {
+  for (auto it = map.begin(); it != map.end(); ++it)
+    ConvertStrings(MappedValue(it), convert);
+}
+
+template <typename Map, typename Convert>
+static void ConvertMapKeysAndValues(Map& map, const Convert& convert) {
+  Map converted;
+  for (auto it = map.begin(); it != map.end(); ++it) {
+    Byml& value = MappedValue(it);
+    ConvertStrings(value, convert);
+    if (!converted.emplace(convert(it->first), std::move(value)).second)
+      throw std::invalid_argument("Two hash keys are identical after changing their encoding");
+  }
+  map = std::move(converted);
+}
+
+template <typename Convert>
+static void ConvertStrings(Byml& node, const Convert& convert) {
+  switch (node.GetType()) {
+  case Byml::Type::String:
+    node.GetString() = convert(node.GetString());
+    break;
+  case Byml::Type::Array:
+    for (Byml& item : node.GetArray())
+      ConvertStrings(item, convert);
+    break;
+  case Byml::Type::MonoTypedArray:
+    for (Byml& item : node.GetMonoTypedArray().elements)
+      ConvertStrings(item, convert);
+    break;
+  case Byml::Type::Hash:
+    ConvertMapKeysAndValues(node.GetHash(), convert);
+    break;
+  case Byml::Type::OrderedHash:
+    ConvertMapKeysAndValues(node.GetOrderedHash(), convert);
+    break;
+  case Byml::Type::Hash32:
+    ConvertMapValues(node.GetHash32(), convert);
+    break;
+  case Byml::Type::Hash64:
+    ConvertMapValues(node.GetHash64(), convert);
+    break;
+  case Byml::Type::OrderedHash32:
+    ConvertMapValues(node.GetOrderedHash32(), convert);
+    break;
+  case Byml::Type::OrderedHash64:
+    ConvertMapValues(node.GetOrderedHash64(), convert);
+    break;
+  case Byml::Type::Null:
+  case Byml::Type::Binary:
+  case Byml::Type::AlignedBinary:
+  case Byml::Type::Bool:
+  case Byml::Type::Int:
+  case Byml::Type::Float:
+  case Byml::Type::UInt:
+  case Byml::Type::Int64:
+  case Byml::Type::UInt64:
+  case Byml::Type::Double:
+    break;
+  }
+}
+
+// str.encode raises LookupError for unknown or non-text codecs such as "hex", but it looks the
+// codec up again on every call, so it is only used for that check. bytes.decode would not do:
+// it skips the lookup for empty input.
+static void CheckTextEncoding(const std::string& encoding) {
+  py::str().attr("encode")(encoding);
+}
+
+static auto MakeDecoder(const std::string& encoding) {
+  CheckTextEncoding(encoding);
+  py::object decoder = py::module_::import("codecs").attr("getdecoder")(encoding);
+  return [decoder](std::string_view raw) {
+    py::tuple result = decoder(py::bytes(raw.data(), raw.size()));
+    return result[0].cast<std::string>();
+  };
+}
+
+static auto MakeEncoder(const std::string& encoding) {
+  CheckTextEncoding(encoding);
+  py::object encoder = py::module_::import("codecs").attr("getencoder")(encoding);
+  return [encoder](std::string_view utf8) {
+    py::tuple result = encoder(py::str(utf8.data(), utf8.size()));
+    auto encoded = result[0].cast<std::string>();
+    if (encoded.find('\0') != std::string::npos)
+      throw std::invalid_argument(
+          "An encoded string contains a zero byte, which BYML cannot store");
+    return encoded;
+  };
+}
+
 void BindByml(py::module& parent) {
   auto m = parent.def_submodule("byml");
 
@@ -150,12 +259,43 @@ void BindByml(py::module& parent) {
       .def("__deepcopy__",
            [](const Byml::MonoTypedArray& f, py::dict) { return Byml::MonoTypedArray(f); });
 
-  m.def("from_binary", &Byml::FromBinary, "buffer"_a, py::return_value_policy::move,
-        ":return: An Array or Hash (value type is possible on versions >= 8).");
+  m.def(
+      "from_binary",
+      [](std::span<const u8> buffer, const std::optional<std::string>& encoding) {
+        if (!encoding)
+          return Byml::FromBinary(buffer);
+
+        const auto decode = MakeDecoder(*encoding);
+        Byml document = Byml::FromBinary(buffer);
+        ConvertStrings(document, decode);
+        return document;
+      },
+      "buffer"_a, "encoding"_a = py::none(), py::return_value_policy::move,
+      ":param encoding: Text encoding of the strings and keys in the file "
+      "(e.g. ``\"cp932\"`` for Shift-JIS). They are converted to Python strings when loading. "
+      "If omitted, they are kept as stored, and reading one that is not valid UTF-8 raises "
+      "UnicodeDecodeError.\n"
+      ":return: An Array or Hash (value type is possible on versions >= 8).");
   m.def("from_text", &Byml::FromText, "yml_text"_a, py::return_value_policy::move,
         ":return: An Array or Hash (value type is possible on versions >= 8).");
-  m.def("to_binary", BorrowByml<bool, int>(&Byml::ToBinary), "data"_a, "big_endian"_a,
-        "version"_a = 2);
+  m.def(
+      "to_binary",
+      [](py::handle data, bool big_endian, int version,
+         const std::optional<std::string>& encoding) {
+        if (!encoding) {
+          return BorrowByml<bool, int>(&Byml::ToBinary)(data, std::move(big_endian),
+                                                        std::move(version));
+        }
+
+        // Borrowing would leave the caller's document empty while the codec runs Python code.
+        const auto encode = MakeEncoder(*encoding);
+        auto encoded = data.cast<Byml>();
+        ConvertStrings(encoded, encode);
+        return encoded.ToBinary(big_endian, version);
+      },
+      "data"_a, "big_endian"_a, "version"_a = 2, "encoding"_a = py::none(),
+      ":param encoding: Text encoding to write strings and keys in "
+      "(e.g. ``\"cp932\"`` for Shift-JIS). If omitted, they are written unchanged.");
   m.def("to_text", BorrowByml(&Byml::ToText), "data"_a);
 
   m.def("get_bool", BorrowByml(&Byml::GetBool), "data"_a);

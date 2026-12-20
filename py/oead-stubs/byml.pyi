@@ -477,8 +477,9 @@ class Type(enum.Enum):
     String: typing.ClassVar[Type]  # value = <Type.String: 1>
     UInt: typing.ClassVar[Type]  # value = <Type.UInt: 15>
     UInt64: typing.ClassVar[Type]  # value = <Type.UInt64: 17>
-def from_binary(buffer: typing_extensions.Buffer) -> None | str | oead.Bytes | AlignedBinary | Array | MonoTypedArray | Hash | OrderedHash | Hash32 | Hash64 | OrderedHash32 | OrderedHash64 | bool | oead.S32 | oead.F32 | oead.U32 | oead.S64 | oead.U64 | oead.F64:
+def from_binary(buffer: typing_extensions.Buffer, encoding: str | None = None) -> None | str | oead.Bytes | AlignedBinary | Array | MonoTypedArray | Hash | OrderedHash | Hash32 | Hash64 | OrderedHash32 | OrderedHash64 | bool | oead.S32 | oead.F32 | oead.U32 | oead.S64 | oead.U64 | oead.F64:
     """
+    :param encoding: Text encoding of the strings and keys in the file (e.g. ``"cp932"`` for Shift-JIS). They are converted to Python strings when loading. If omitted, they are kept as stored, and reading one that is not valid UTF-8 raises UnicodeDecodeError.
     :return: An Array or Hash (value type is possible on versions >= 8).
     """
 def from_text(yml_text: str) -> None | str | oead.Bytes | AlignedBinary | Array | MonoTypedArray | Hash | OrderedHash | Hash32 | Hash64 | OrderedHash32 | OrderedHash64 | bool | oead.S32 | oead.F32 | oead.U32 | oead.S64 | oead.U64 | oead.F64:
@@ -501,7 +502,9 @@ def get_uint(data: typing.Any) -> int:
     ...
 def get_uint64(data: typing.Any) -> int:
     ...
-def to_binary(data: typing.Any, big_endian: bool, version: typing.SupportsInt | typing.SupportsIndex = 2) -> oead.Bytes:
-    ...
+def to_binary(data: typing.Any, big_endian: bool, version: typing.SupportsInt | typing.SupportsIndex = 2, encoding: str | None = None) -> oead.Bytes:
+    """
+    :param encoding: Text encoding to write strings and keys in (e.g. ``"cp932"`` for Shift-JIS). If omitted, they are written unchanged.
+    """
 def to_text(data: typing.Any) -> str:
     ...
