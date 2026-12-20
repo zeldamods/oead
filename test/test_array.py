@@ -22,3 +22,12 @@ def test_mismatching_element_raises_type_error():
         oead.byml.to_binary(array, False, 10)
     with pytest.raises(oead.TypeError):
         oead.byml.from_text("!typed_array { Type: Int, Elements: [1.0] }")
+
+@pytest.mark.parametrize("text", [
+    "!typed_array {Elements: [1]}",
+    "!typed_array {Type: Int}",
+    "!typed_array {Type: [Int], Elements: [1]}",
+])
+def test_malformed_mono_typed_array_text(text):
+    with pytest.raises((IndexError, oead.InvalidDataError)):
+        oead.byml.from_text(text)

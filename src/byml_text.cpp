@@ -17,6 +17,9 @@
  * along with oead.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <charconv>
+#include <string>
+
 #include <absl/algorithm/container.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_format.h>
@@ -206,18 +209,30 @@ static std::string_view ConvertBymlTypeToString(Byml::Type type) {
 
 template <std::integral T>
 T ParseIntegerKey(std::string_view key_str) {
-  T key;
+  int base = 10;
   if (key_str.starts_with("0x") || key_str.starts_with("0X")) {
-    if (std::from_chars(key_str.data() + 2, key_str.data() + key_str.size(), key, 16).ec !=
-        std::errc()) {
-      throw InvalidDataError("Failed to parse integer key");
-    }
-  } else {
-    if (std::from_chars(key_str.data(), key_str.data() + key_str.size(), key).ec != std::errc()) {
-      throw InvalidDataError("Failed to parse integer key");
-    }
+    key_str.remove_prefix(2);
+    base = 16;
   }
+  T key;
+  const char* end = key_str.data() + key_str.size();
+  const auto [ptr, ec] = std::from_chars(key_str.data(), end, key, base);
+  if (ec != std::errc() || ptr != end)
+    throw InvalidDataError("Failed to parse integer key");
   return key;
+}
+
+Byml ParseYamlNode(ryml::ConstNodeRef node);
+
+template <typename Map, typename ParseKey>
+Byml ParseYamlMap(ryml::ConstNodeRef node, ParseKey parse_key) {
+  Map map;
+  for (const auto& child : node) {
+    auto key = parse_key(yml::RymlSubstrToStrView(child.key()));
+    Byml value = ParseYamlNode(child);
+    map.emplace(std::move(key), std::move(value));
+  }
+  return Byml{std::move(map)};
 }
 
 Byml ParseYamlNode(ryml::ConstNodeRef node) {
@@ -234,60 +249,24 @@ Byml ParseYamlNode(ryml::ConstNodeRef node) {
   }
 
   if (node.is_map()) {
-    if (!node.has_val_tag() || yml::RymlGetValTag(node) == "!!map") {
-      auto hash = Byml::Hash{};
-      for (const auto& child : node) {
-        std::string key{yml::RymlSubstrToStrView(child.key())};
-        Byml value = ParseYamlNode(child);
-        hash.emplace(std::move(key), std::move(value));
-      }
-      return Byml{std::move(hash)};
-    } else if (yml::RymlGetValTag(node) == "!ordered_hash") {
-      auto hash = Byml::OrderedHash{};
-      for (const auto& child : node) {
-        std::string key{yml::RymlSubstrToStrView(child.key())};
-        Byml value = ParseYamlNode(child);
-        hash.emplace(std::move(key), std::move(value));
-      }
-      return Byml{std::move(hash)};
-    } else if (yml::RymlGetValTag(node) == "!h32") {
-      auto hash = Byml::Hash32{};
-      for (const auto& child : node) {
-        const u32 key = ParseIntegerKey<u32>(yml::RymlSubstrToStrView(child.key()));
-        Byml value = ParseYamlNode(child);
-        hash.emplace(key, std::move(value));
-      }
-      return Byml{std::move(hash)};
-    } else if (yml::RymlGetValTag(node) == "!h64") {
-      auto hash = Byml::Hash64{};
-      for (const auto& child : node) {
-        const u64 key = ParseIntegerKey<u64>(yml::RymlSubstrToStrView(child.key()));
-        Byml value = ParseYamlNode(child);
-        hash.emplace(key, std::move(value));
-      }
-      return Byml{std::move(hash)};
-    } else if (yml::RymlGetValTag(node) == "!ordered_h32") {
-      auto hash = Byml::OrderedHash32{};
-      for (const auto& child : node) {
-        const u32 key = ParseIntegerKey<u32>(yml::RymlSubstrToStrView(child.key()));
-        Byml value = ParseYamlNode(child);
-        hash.emplace(key, std::move(value));
-      }
-      return Byml{std::move(hash)};
-    } else if (yml::RymlGetValTag(node) == "!ordered_h64") {
-      auto hash = Byml::OrderedHash64{};
-      for (const auto& child : node) {
-        const u64 key = ParseIntegerKey<u64>(yml::RymlSubstrToStrView(child.key()));
-        Byml value = ParseYamlNode(child);
-        hash.emplace(key, std::move(value));
-      }
-      return Byml{std::move(hash)};
-    } else if (yml::RymlGetValTag(node) == "!typed_array" ||
-               yml::RymlGetValTag(node) == "!mono_typed_array") {
-      const auto& type = node["Type"];
-      const auto& elements = node["Elements"];
-      if (type.val_tag().not_empty())
-        throw InvalidDataError("Unknown value tag for MonoTypedArray Type");
+    const auto string_key = [](std::string_view key) { return std::string(key); };
+    const auto tag = yml::RymlGetValTag(node);
+    if (tag == "!ordered_hash")
+      return ParseYamlMap<Byml::OrderedHash>(node, string_key);
+    if (tag == "!h32")
+      return ParseYamlMap<Byml::Hash32>(node, ParseIntegerKey<u32>);
+    if (tag == "!h64")
+      return ParseYamlMap<Byml::Hash64>(node, ParseIntegerKey<u64>);
+    if (tag == "!ordered_h32")
+      return ParseYamlMap<Byml::OrderedHash32>(node, ParseIntegerKey<u32>);
+    if (tag == "!ordered_h64")
+      return ParseYamlMap<Byml::OrderedHash64>(node, ParseIntegerKey<u64>);
+
+    if (tag == "!typed_array" || tag == "!mono_typed_array") {
+      const auto type = yml::RymlGetMapItem(node, "Type");
+      const auto elements = yml::RymlGetMapItem(node, "Elements");
+      if (!type.has_val() || type.has_val_tag())
+        throw InvalidDataError("MonoTypedArray Type field must be an untagged scalar");
       if (!elements.is_seq())
         throw InvalidDataError("MonoTypedArray Elements field must be a sequence");
       auto array = Byml::MonoTypedArray{};
@@ -299,19 +278,22 @@ Byml ParseYamlNode(ryml::ConstNodeRef node) {
           throw TypeError("MonoTypedArray has non-matching element type");
       }
       return Byml{std::move(array)};
-    } else if (yml::RymlGetValTag(node) == "!aligned_binary" ||
-               yml::RymlGetValTag(node) == "!!file") {
-      const auto& align = node["Alignment"];
-      const auto& data = node["Data"];
+    }
+
+    if (tag == "!aligned_binary" || tag == "!!file") {
+      const auto align = yml::RymlGetMapItem(node, "Alignment");
+      const auto data = yml::RymlGetMapItem(node, "Data");
       return Byml::AlignedBinary{
           byml::ScalarToValue(yml::RymlGetValTag(data), yml::ParseScalar(data, byml::RecognizeTag))
               .GetBinary(),
           byml::ScalarToValue(yml::RymlGetValTag(align),
                               yml::ParseScalar(align, byml::RecognizeTag))
               .GetUInt()};
-    } else {
-      throw InvalidDataError("Unknown node tag");
     }
+
+    // Other tags (such as !!map) are ignored for compatibility with documents that older versions
+    // accepted.
+    return ParseYamlMap<Byml::Hash>(node, string_key);
   }
 
   if (node.has_val()) {
