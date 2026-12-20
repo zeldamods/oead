@@ -1,3 +1,4 @@
+import pytest
 import oead
 
 def test_ordered_hash32_serialization():
@@ -140,3 +141,16 @@ def test_ordered_hash_dedupe():
     ])
     hash32 = oead.byml.Array([oead.byml.OrderedHash32({1:oead.U32(1)}), oead.byml.OrderedHash32({1:oead.U32(1)})])
     assert oead.byml.to_binary(hash32, False, 10) == expected
+
+
+def test_repeated_index_is_rejected():
+    data = bytearray(oead.byml.to_binary(oead.byml.OrderedHash32({
+        5: oead.U32(5),
+        1: oead.U32(1),
+        9: oead.U32(9),
+    }), False, 10))
+    assert data[-3:] == bytes([1, 0, 2])
+    data[-3:] = bytes([0, 0, 1])
+    with pytest.raises(oead.InvalidDataError):
+        oead.byml.from_binary(bytes(data))
+

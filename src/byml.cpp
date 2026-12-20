@@ -326,6 +326,7 @@ private:
                                                 sizeof(u32);
     m_reader.Seek(offset);
     std::vector<u32> indices(count);
+    std::vector<bool> seen(count);
     for (u32 i = 0; i < count; ++i) {
       switch (index_size) {
       case sizeof(u8):
@@ -339,8 +340,9 @@ private:
         break;
       }
 
-      if (indices[i] >= count)
+      if (indices[i] >= count || seen[indices[i]])
         throw InvalidDataError("Invalid index remapping");
+      seen[indices[i]] = true;
     }
 
     return indices;
@@ -357,9 +359,6 @@ private:
       const std::vector<u32> indices = ParseIndexOrder(index_offset, size);
       result.reserve(size);
       for (const auto index : indices) {
-        if (index >= size) {  // Should not be possible
-          throw InvalidDataError("Invalid index remapping");
-        }
         const auto type = m_reader.Read<NodeType>(types_offset + index);
         const auto key = m_reader.Read<KeyType>(offset + 4 + entry_size * index);
         result.emplace(key.value(),
@@ -410,9 +409,6 @@ private:
       const std::vector<u32> indices = ParseIndexOrder(index_offset, size);
       result.reserve(size);
       for (const auto index : indices) {
-        if (index >= size) {  // Should not be possible
-          throw InvalidDataError("Invalid index remapping");
-        }
         const u32 entry_offset = offset + 4 + 8 * index;
         const auto name_idx = m_reader.ReadU24(entry_offset);
         const auto type = m_reader.Read<NodeType>(entry_offset + 3);
