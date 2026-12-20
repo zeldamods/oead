@@ -251,6 +251,15 @@ public:
   }
 
 private:
+  std::span<const u8> ReadBinaryData(u32 header_offset, size_t header_size) {
+    const auto size = m_reader.Read<u32>(header_offset);
+    const size_t data_start = size_t(header_offset) + header_size;
+    const size_t file_size = m_reader.span().size();
+    if (!size || data_start > file_size || *size > file_size - data_start)
+      throw InvalidDataError("Invalid value node: out-of-range binary data");
+    return std::span<const u8>(m_reader.span()).subspan(data_start, *size);
+  }
+
   Byml ParseValueNode(u32 offset, NodeType type) {
     const auto raw = m_reader.Read<u32>(offset);
     if (!raw)
@@ -267,27 +276,16 @@ private:
     case NodeType::String:
       return Byml{m_string_table.GetString(m_reader, *raw)};
     case NodeType::Binary: {
-      const u32 data_offset = *raw;
-      const u32 size = m_reader.Read<u32>(data_offset).value();
-      const u32 data_start = data_offset + 4;
-      const u32 data_end = data_start + size;
-      if (data_start >= m_reader.span().size() || data_end > m_reader.span().size())
-        throw InvalidDataError("Invalid value node: out-of-range binary data");
-      return Byml{std::vector<u8>(m_reader.span().begin() + data_start,
-                                  m_reader.span().begin() + data_end)};
+      const auto data = ReadBinaryData(*raw, sizeof(u32));
+      return Byml{std::vector<u8>(data.begin(), data.end())};
     }
     case NodeType::AlignedBinary: {
-      const u32 data_offset = *raw;
-      const u32 size = m_reader.Read<u32>(data_offset).value();
-      const u32 align = m_reader.Read<u32>().value();
-      const u32 data_start = data_offset + 8;
-      const u32 data_end = data_start + size;
-      if (data_start >= m_reader.span().size() || data_end > m_reader.span().size())
-        throw InvalidDataError("Invalid value node: out-of-range binary data");
+      const auto data = ReadBinaryData(*raw, 2 * sizeof(u32));
+      const u32 align = m_reader.Read<u32>(*raw + sizeof(u32)).value();
+      const size_t data_start = size_t(*raw) + 2 * sizeof(u32);
       if (align == 0 || data_start % align != 0)
         throw InvalidDataError("Invalid value node: binary data is not aligned properly");
-      return Byml{Byml::AlignedBinary{
-          {m_reader.span().begin() + data_start, m_reader.span().begin() + data_end}, align}};
+      return Byml{Byml::AlignedBinary{{data.begin(), data.end()}, align}};
     }
     case NodeType::Bool:
       return *raw != 0;
