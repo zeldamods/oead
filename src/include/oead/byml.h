@@ -148,8 +148,9 @@ public:
   auto& Get() {
     return m_value.Get<type>();
   }
-  auto& GetVariant() { return m_value; }
-  const auto& GetVariant() const { return m_value; }
+  auto& GetVariant() & { return m_value; }
+  const auto& GetVariant() const& { return m_value; }
+  auto&& GetVariant() && { return std::move(m_value); }
 
   /// Get an item from a map/hash.
   template <typename T>
