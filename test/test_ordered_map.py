@@ -154,3 +154,10 @@ def test_repeated_index_is_rejected():
     with pytest.raises(oead.InvalidDataError):
         oead.byml.from_binary(bytes(data))
 
+
+def test_nested_dict_with_other_key_type():
+    data = {"a": {1: oead.U32(1)}, "b": {2**40: oead.U32(2)}}
+    parsed = oead.byml.from_text(oead.byml.to_text(data))
+    assert isinstance(parsed, oead.byml.Hash)
+    assert isinstance(parsed["a"], oead.byml.Hash32)
+    assert isinstance(parsed["b"], oead.byml.Hash64)
