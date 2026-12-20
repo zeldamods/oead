@@ -35,7 +35,37 @@ Reference
 
 .. class:: oead.byml.Hash
 
-    Lightweight dict-like object. Can be cast to a dict.
+    Lightweight dict-like object with string keys. Can be cast to a dict.
+
+.. class:: oead.byml.Hash32
+
+    Lightweight dict-like object with u32 keys. Can be cast to a dict.
+
+.. class:: oead.byml.Hash64
+
+    Lightweight dict-like object with u64 keys. Can be cast to a dict.
+
+.. class:: oead.byml.OrderedHash
+
+    Like :class:`oead.byml.Hash`, but keeps insertion order.
+
+.. class:: oead.byml.OrderedHash32
+
+    Like :class:`oead.byml.Hash32`, but keeps insertion order.
+
+.. class:: oead.byml.OrderedHash64
+
+    Like :class:`oead.byml.Hash64`, but keeps insertion order.
+
+.. class:: oead.byml.MonoTypedArray
+
+    Array whose elements all have the type given by ``type`` (a :class:`oead.byml.Type`).
+    Element types are checked when the array is constructed, parsed or serialized, but not
+    when ``elements`` is modified.
+
+.. class:: oead.byml.AlignedBinary
+
+    Binary data (``data``) that is stored at an offset that is a multiple of ``alignment``.
 
 .. autofunction:: oead.byml.from_binary
 

@@ -202,8 +202,15 @@ static Map MapFromDict(py::dict dict, CastFn cast_value) {
 template <typename Map, typename Key, typename Value>
 static Value MapCastValue(py::handle handle) {
   if constexpr (std::is_convertible<Map, Value>()) {
-    if (py::isinstance<py::dict>(handle))
-      return MapFromDict<Map, Key>(handle.cast<py::dict>(), MapCastValue<Map, Key, Value>);
+    if (py::isinstance<py::dict>(handle)) {
+      // A nested dict becomes the same kind of map as its parent when its keys allow it;
+      // otherwise (e.g. integer keys inside a string-keyed map) let the value caster pick a type.
+      try {
+        return MapFromDict<Map, Key>(handle.cast<py::dict>(), MapCastValue<Map, Key, Value>);
+      } catch (const py::cast_error&) {
+        return handle.cast<Value>();
+      }
+    }
     if (py::isinstance<py::iterator>(handle))
       return MapFromIter<Map, Key>(handle.cast<py::iterator>(), MapCastValue<Map, Key, Value>);
   }

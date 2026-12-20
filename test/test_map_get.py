@@ -54,3 +54,22 @@ def test_wrong_self_raises_type_error():
         oead.byml.Hash.keys(5)
     with pytest.raises(TypeError):
         oead.aamp.ParameterMap.keys(5)
+
+
+def test_tagged_map():
+    text = "!!map foo: bar"
+    parsed = oead.byml.from_text(text)
+    assert isinstance(parsed, oead.byml.Hash)
+    assert parsed.get("foo") == "bar"
+
+
+def test_unknown_map_tag_is_hash():
+    parsed = oead.byml.from_text("!foo {a: 1}")
+    assert isinstance(parsed, oead.byml.Hash)
+    assert parsed.get("a") == oead.S32(1)
+
+
+@pytest.mark.parametrize("key", ["0x1zz", "12abc", "0x", "0x100000000"])
+def test_invalid_integer_key_text(key):
+    with pytest.raises(oead.InvalidDataError):
+        oead.byml.from_text(f"!h32 {{{key}: 1}}")
