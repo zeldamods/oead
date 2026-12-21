@@ -17,6 +17,7 @@
  * along with oead.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <absl/algorithm/container.h>
 #include <absl/container/flat_hash_map.h>
 #include <absl/hash/hash.h>
 #include <algorithm>
@@ -31,6 +32,7 @@
 #include <oead/util/binary_reader.h>
 #include <oead/util/bit_utils.h>
 #include <oead/util/iterator_utils.h>
+#include <oead/util/scope_guard.h>
 #include <oead/util/variant_utils.h>
 
 namespace oead {
@@ -223,6 +225,10 @@ private:
   u64 m_base = 0;
 };
 
+// Every reference to a shared container is loaded as a separate copy, so a few hundred bytes can
+// expand into billions of nodes. Game files create under one node per byte.
+constexpr size_t MaxNodesPerInputByte = 16;
+
 class Parser {
 public:
   Parser(std::span<const u8> data) {
@@ -236,6 +242,7 @@ public:
       throw InvalidDataError("Invalid magic");
 
     m_reader = {data, endianness};
+    m_remaining_nodes = MaxNodesPerInputByte * data.size();
 
     const u16 version = *m_reader.Read<u16>(offsetof(ResHeader, version));
     if (!IsValidVersion(version))
@@ -442,6 +449,16 @@ private:
     if (!type || !num_entries)
       throw InvalidDataError("Invalid container node");
 
+    if (absl::c_linear_search(m_container_path, offset))
+      throw InvalidDataError("Invalid container node: refers to itself or to one of its ancestors");
+    if (m_container_path.size() >= Byml::MaxNestingDepth)
+      throw InvalidDataError("Invalid container node: nested too deeply");
+    if (*num_entries > m_remaining_nodes)
+      throw InvalidDataError("Invalid container node: too many nodes for the size of the document");
+    m_remaining_nodes -= *num_entries;
+    m_container_path.push_back(offset);
+    util::ScopeGuard path_guard{[this] { m_container_path.pop_back(); }};
+
     switch (*type) {
     case NodeType::Hash32:
       return ParseIntHashNode<Byml::Hash32, false>(offset, *num_entries);
@@ -479,6 +496,8 @@ private:
   StringTableParser m_hash_key_table;
   StringTableParser m_string_table;
   u32 m_root_node_offset;
+  std::vector<u32> m_container_path;
+  size_t m_remaining_nodes;
 };
 
 template <typename Value, typename T>

@@ -133,9 +133,11 @@ public:
                   std::string_view tag = {}) {
     yaml_event_t event;
     const auto style = value.empty() ? YAML_SINGLE_QUOTED_SCALAR_STYLE : YAML_ANY_SCALAR_STYLE;
-    yaml_scalar_event_initialize(&event, nullptr, tag.empty() ? nullptr : (const u8*)tag.data(),
-                                 (const u8*)value.data(), value.size(), plain_implicit,
-                                 quoted_implicit, style);
+    if (!yaml_scalar_event_initialize(
+            &event, nullptr, tag.empty() ? nullptr : (const u8*)tag.data(), (const u8*)value.data(),
+            value.size(), plain_implicit, quoted_implicit, style)) {
+      throw std::runtime_error("Emit failed: scalar is not valid UTF-8");
+    }
     Emit(event);
   }
 

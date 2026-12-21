@@ -148,8 +148,9 @@ public:
   auto& Get() {
     return m_value.Get<type>();
   }
-  auto& GetVariant() { return m_value; }
-  const auto& GetVariant() const { return m_value; }
+  auto& GetVariant() & { return m_value; }
+  const auto& GetVariant() const& { return m_value; }
+  auto&& GetVariant() && { return std::move(m_value); }
 
   /// Get an item from a map/hash.
   template <typename T>
@@ -264,6 +265,11 @@ public:
       return std::ref(const_cast<T&>(it->second.Get<Type>()));
     }
   }
+
+  /// Documents with containers nested deeper than this are rejected when loaded.
+  /// Loading and serializing recurse once per level; at this depth they use under half of a
+  /// 1 MiB stack.
+  static constexpr int MaxNestingDepth = 256;
 
   /// Load a document from binary data.
   static Byml FromBinary(std::span<const u8> data);

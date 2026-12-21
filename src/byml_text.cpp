@@ -222,28 +222,30 @@ T ParseIntegerKey(std::string_view key_str) {
   return key;
 }
 
-Byml ParseYamlNode(ryml::ConstNodeRef node);
+Byml ParseYamlNode(ryml::ConstNodeRef node, int depth);
 
 template <typename Map, typename ParseKey>
-Byml ParseYamlMap(ryml::ConstNodeRef node, ParseKey parse_key) {
+Byml ParseYamlMap(ryml::ConstNodeRef node, int depth, ParseKey parse_key) {
   Map map;
   for (const auto& child : node) {
     auto key = parse_key(yml::RymlSubstrToStrView(child.key()));
-    Byml value = ParseYamlNode(child);
+    Byml value = ParseYamlNode(child, depth + 1);
     map.emplace(std::move(key), std::move(value));
   }
   return Byml{std::move(map)};
 }
 
-Byml ParseYamlNode(ryml::ConstNodeRef node) {
+Byml ParseYamlNode(ryml::ConstNodeRef node, int depth) {
   if (!node.readable())
     throw InvalidDataError("Invalid YAML node");
+  if ((node.is_seq() || node.is_map()) && depth >= Byml::MaxNestingDepth)
+    throw InvalidDataError("Invalid YAML node: nested too deeply");
 
   if (node.is_seq()) {
     auto array = Byml::Array{};
     array.reserve(node.num_children());
     for (const auto& child : node) {
-      array.emplace_back(ParseYamlNode(child));
+      array.emplace_back(ParseYamlNode(child, depth + 1));
     }
     return Byml{std::move(array)};
   }
@@ -252,15 +254,15 @@ Byml ParseYamlNode(ryml::ConstNodeRef node) {
     const auto string_key = [](std::string_view key) { return std::string(key); };
     const auto tag = yml::RymlGetValTag(node);
     if (tag == "!ordered_hash")
-      return ParseYamlMap<Byml::OrderedHash>(node, string_key);
+      return ParseYamlMap<Byml::OrderedHash>(node, depth, string_key);
     if (tag == "!h32")
-      return ParseYamlMap<Byml::Hash32>(node, ParseIntegerKey<u32>);
+      return ParseYamlMap<Byml::Hash32>(node, depth, ParseIntegerKey<u32>);
     if (tag == "!h64")
-      return ParseYamlMap<Byml::Hash64>(node, ParseIntegerKey<u64>);
+      return ParseYamlMap<Byml::Hash64>(node, depth, ParseIntegerKey<u64>);
     if (tag == "!ordered_h32")
-      return ParseYamlMap<Byml::OrderedHash32>(node, ParseIntegerKey<u32>);
+      return ParseYamlMap<Byml::OrderedHash32>(node, depth, ParseIntegerKey<u32>);
     if (tag == "!ordered_h64")
-      return ParseYamlMap<Byml::OrderedHash64>(node, ParseIntegerKey<u64>);
+      return ParseYamlMap<Byml::OrderedHash64>(node, depth, ParseIntegerKey<u64>);
 
     if (tag == "!typed_array" || tag == "!mono_typed_array") {
       const auto type = yml::RymlGetMapItem(node, "Type");
@@ -273,7 +275,7 @@ Byml ParseYamlNode(ryml::ConstNodeRef node) {
       array.type = ParseBymlType(yml::RymlSubstrToStrView(type.val()));
       array.elements.reserve(elements.num_children());
       for (const auto& child : elements) {
-        const auto& element = array.elements.emplace_back(ParseYamlNode(child));
+        const auto& element = array.elements.emplace_back(ParseYamlNode(child, depth + 1));
         if (element.GetType() != array.type)
           throw TypeError("MonoTypedArray has non-matching element type");
       }
@@ -295,7 +297,7 @@ Byml ParseYamlNode(ryml::ConstNodeRef node) {
 
     // Other tags (such as !!map) are ignored for compatibility with documents that older versions
     // accepted.
-    return ParseYamlMap<Byml::Hash>(node, string_key);
+    return ParseYamlMap<Byml::Hash>(node, depth, string_key);
   }
 
   if (node.has_val()) {
@@ -310,7 +312,7 @@ Byml ParseYamlNode(ryml::ConstNodeRef node) {
 Byml Byml::FromText(std::string_view yml_text) {
   yml::InitRymlIfNeeded();
   ryml::Tree tree = ryml::parse_in_arena(yml::StrViewToRymlSubstr(yml_text));
-  return byml::ParseYamlNode(tree.rootref());
+  return byml::ParseYamlNode(tree.rootref(), 0);
 }
 
 std::string Byml::ToText() const {
@@ -344,8 +346,8 @@ std::string Byml::ToText() const {
         },
         [&](const Array& v) {
           yaml_event_t event;
-          const auto style = byml::ShouldUseInlineYamlStyle(v) ? YAML_FLOW_SEQUENCE_STYLE :
-                                                                 YAML_BLOCK_SEQUENCE_STYLE;
+          const auto style = byml::ShouldUseInlineYamlStyle(node) ? YAML_FLOW_SEQUENCE_STYLE :
+                                                                    YAML_BLOCK_SEQUENCE_STYLE;
           yaml_sequence_start_event_initialize(&event, nullptr, nullptr, 1, style);
           emitter.Emit(event);
 
@@ -356,8 +358,8 @@ std::string Byml::ToText() const {
           emitter.Emit(event);
         },
         [&](const MonoTypedArray& v) {
-          const auto style = byml::ShouldUseInlineYamlStyle(v) ? YAML_FLOW_MAPPING_STYLE :
-                                                                 YAML_BLOCK_MAPPING_STYLE;
+          const auto style = byml::ShouldUseInlineYamlStyle(node) ? YAML_FLOW_MAPPING_STYLE :
+                                                                    YAML_BLOCK_MAPPING_STYLE;
           yml::LibyamlEmitter::MappingScope scope{emitter, "!typed_array", style};
 
           emitter.EmitString("Type");
@@ -365,8 +367,8 @@ std::string Byml::ToText() const {
           emitter.EmitString("Elements");
 
           yaml_event_t event;
-          const auto seq_style = byml::ShouldUseInlineYamlStyle(v) ? YAML_FLOW_SEQUENCE_STYLE :
-                                                                     YAML_BLOCK_SEQUENCE_STYLE;
+          const auto seq_style = byml::ShouldUseInlineYamlStyle(node) ? YAML_FLOW_SEQUENCE_STYLE :
+                                                                        YAML_BLOCK_SEQUENCE_STYLE;
 
           yaml_sequence_start_event_initialize(&event, nullptr, nullptr, 1, seq_style);
           emitter.Emit(event);
@@ -381,8 +383,8 @@ std::string Byml::ToText() const {
           emitter.Emit(event);
         },
         [&](const Hash& v) {
-          const auto style = byml::ShouldUseInlineYamlStyle(v) ? YAML_FLOW_MAPPING_STYLE :
-                                                                 YAML_BLOCK_MAPPING_STYLE;
+          const auto style = byml::ShouldUseInlineYamlStyle(node) ? YAML_FLOW_MAPPING_STYLE :
+                                                                    YAML_BLOCK_MAPPING_STYLE;
           yml::LibyamlEmitter::MappingScope scope{emitter, {}, style};
 
           for (const auto& [k, v] : v) {
@@ -391,8 +393,8 @@ std::string Byml::ToText() const {
           }
         },
         [&](const OrderedHash& v) {
-          const auto style = byml::ShouldUseInlineYamlStyle(v) ? YAML_FLOW_MAPPING_STYLE :
-                                                                 YAML_BLOCK_MAPPING_STYLE;
+          const auto style = byml::ShouldUseInlineYamlStyle(node) ? YAML_FLOW_MAPPING_STYLE :
+                                                                    YAML_BLOCK_MAPPING_STYLE;
           yml::LibyamlEmitter::MappingScope scope{emitter, "!ordered_hash", style};
 
           for (const auto& [k, v] : v) {
@@ -401,8 +403,8 @@ std::string Byml::ToText() const {
           }
         },
         [&](const Hash32& v) {
-          const auto style = byml::ShouldUseInlineYamlStyle(v) ? YAML_FLOW_MAPPING_STYLE :
-                                                                 YAML_BLOCK_MAPPING_STYLE;
+          const auto style = byml::ShouldUseInlineYamlStyle(node) ? YAML_FLOW_MAPPING_STYLE :
+                                                                    YAML_BLOCK_MAPPING_STYLE;
           yml::LibyamlEmitter::MappingScope scope{emitter, "!h32", style};
 
           for (const auto& [k, v] : v) {
@@ -411,8 +413,8 @@ std::string Byml::ToText() const {
           }
         },
         [&](const Hash64& v) {
-          const auto style = byml::ShouldUseInlineYamlStyle(v) ? YAML_FLOW_MAPPING_STYLE :
-                                                                 YAML_BLOCK_MAPPING_STYLE;
+          const auto style = byml::ShouldUseInlineYamlStyle(node) ? YAML_FLOW_MAPPING_STYLE :
+                                                                    YAML_BLOCK_MAPPING_STYLE;
           yml::LibyamlEmitter::MappingScope scope{emitter, "!h64", style};
 
           for (const auto& [k, v] : v) {
@@ -421,8 +423,8 @@ std::string Byml::ToText() const {
           }
         },
         [&](const OrderedHash32& v) {
-          const auto style = byml::ShouldUseInlineYamlStyle(v) ? YAML_FLOW_MAPPING_STYLE :
-                                                                 YAML_BLOCK_MAPPING_STYLE;
+          const auto style = byml::ShouldUseInlineYamlStyle(node) ? YAML_FLOW_MAPPING_STYLE :
+                                                                    YAML_BLOCK_MAPPING_STYLE;
           yml::LibyamlEmitter::MappingScope scope{emitter, "!ordered_h32", style};
 
           for (const auto& [k, v] : v) {
@@ -431,8 +433,8 @@ std::string Byml::ToText() const {
           }
         },
         [&](const OrderedHash64& v) {
-          const auto style = byml::ShouldUseInlineYamlStyle(v) ? YAML_FLOW_MAPPING_STYLE :
-                                                                 YAML_BLOCK_MAPPING_STYLE;
+          const auto style = byml::ShouldUseInlineYamlStyle(node) ? YAML_FLOW_MAPPING_STYLE :
+                                                                    YAML_BLOCK_MAPPING_STYLE;
           yml::LibyamlEmitter::MappingScope scope{emitter, "!ordered_h64", style};
 
           for (const auto& [k, v] : v) {

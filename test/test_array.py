@@ -31,3 +31,12 @@ def test_mismatching_element_raises_type_error():
 def test_malformed_mono_typed_array_text(text):
     with pytest.raises((IndexError, oead.InvalidDataError)):
         oead.byml.from_text(text)
+
+def test_popped_container_is_a_new_object():
+    array = oead.byml.Array([oead.byml.Hash({"a": oead.S32(1)})])
+    borrowed = array[0]
+
+    popped = array.pop()
+
+    assert popped is not borrowed
+    assert popped == oead.byml.Hash({"a": oead.S32(1)})

@@ -88,7 +88,7 @@ Scalar ParseScalar(const std::string_view tag, const std::string_view value, boo
   const auto tag_type = GetTagBasedType(tag, recognizer);
 
   if (tag_type == TagBasedType::Bool || util::IsAnyOf(value, "true", "false"))
-    return value[0] == 't';
+    return value.starts_with('t');
 
   // Floating-point conversions.
   const bool is_possible_double = absl::StrContains(value, ".");
@@ -108,10 +108,12 @@ Scalar ParseScalar(const std::string_view tag, const std::string_view value, boo
 
   // Integer conversions. Not YAML 1.2 compliant: base 8 is not supported as it's not useful.
   if (tag_type == TagBasedType::Int || (!tag_type && !value.empty() && !is_quoted)) {
-    char* int_str_end = nullptr;
-    const u64 maybe_u64 = std::strtoull(value.data(), &int_str_end, 0);
-    if (value.data() + value.size() == int_str_end)
-      return maybe_u64;
+    if (!value.empty()) {
+      char* int_str_end = nullptr;
+      const u64 maybe_u64 = std::strtoull(value.data(), &int_str_end, 0);
+      if (value.data() + value.size() == int_str_end)
+        return maybe_u64;
+    }
     if (tag_type == TagBasedType::Int)
       throw ParseError("Failed to parse value that was explicitly marked as integer");
   }

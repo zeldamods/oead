@@ -21,6 +21,7 @@
 #include <map>
 #include <span>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <pybind11/native_enum.h>
@@ -47,7 +48,7 @@ struct type_caster<oead::Byml> {
 
   template <typename T_>
   static handle cast(T_&& src, return_value_policy policy, handle parent) {
-    return value_conv::cast(src.GetVariant(), policy, parent);
+    return value_conv::cast(std::forward<T_>(src).GetVariant(), policy, parent);
   }
 
   bool load(handle src, bool convert) {

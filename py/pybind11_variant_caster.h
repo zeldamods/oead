@@ -22,6 +22,7 @@
 #include <memory>
 #include <nonstd/visit.h>
 #include <type_traits>
+#include <utility>
 #include <variant>
 
 #include <pybind11/pybind11.h>
@@ -44,6 +45,17 @@ struct RemoveUniquePtr<std::unique_ptr<T, D>> {
 }  // namespace oead::detail
 
 namespace pybind11::detail {
+/// Wraps an object that is about to be destroyed and has its own heap allocation, such as the
+/// pointee of a std::unique_ptr in a returned variant. pybind11 returns the existing wrapper of any
+/// object at the same address, even when asked to move from it. That allocation can still be
+/// wrapped (a borrowed element that was just removed from its container), or can reuse the address
+/// of a freed object whose wrapper Python still holds, so the object is moved out of it first.
+template <typename T>
+handle cast_moved_out(T& src, handle parent) {
+  T moved = std::move(src);
+  return make_caster<T>::cast(std::move(moved), return_value_policy::move, parent);
+}
+
 struct oead_caster_visitor {
   return_value_policy policy;
   handle parent;
@@ -51,13 +63,14 @@ struct oead_caster_visitor {
   using result_type = handle;  // required by boost::variant in C++11
 
   template <typename U>
-  result_type operator()(U& src) const {
-    if constexpr (!oead::util::IsUniquePtr<std::decay_t<U>>()) {
-      return make_caster<U>::cast(src, policy, parent);
-    } else {
-      using T = typename std::decay_t<U>::element_type;
-      return make_caster<T>::cast(*src, policy, parent);
-    }
+  result_type operator()(U&& src) const {
+    using T = std::decay_t<U>;
+    if constexpr (!oead::util::IsUniquePtr<T>())
+      return make_caster<T>::cast(std::forward<U>(src), policy, parent);
+    else if constexpr (std::is_lvalue_reference_v<U>)
+      return make_caster<typename T::element_type>::cast(*src, policy, parent);
+    else
+      return cast_moved_out(*src, parent);
   }
 };
 
@@ -157,7 +170,7 @@ struct oead_variant_wrapper_caster {
 
   template <typename T_>
   static handle cast(T_&& src, return_value_policy policy, handle parent) {
-    return value_conv::cast(src.v, policy, parent);
+    return value_conv::cast(std::forward<T_>(src).v, policy, parent);
   }
 
   bool load(handle src, bool convert) {
