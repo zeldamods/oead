@@ -26,6 +26,32 @@ Quick usage
     info["Actors"][0]["name"]
     # 'EnemyFortressMgrTag'
 
+Non-UTF-8 strings
+=================
+
+Some older games (e.g. Wii U titles) store BYML strings in Shift-JIS rather than UTF-8.
+Pass the encoding when reading and writing such files:
+
+.. code-block:: py
+
+    stages = oead.byml.from_binary(data, encoding="cp932")
+    # Strings and keys are now regular Python str and can also be converted to YAML.
+    data = oead.byml.to_binary(stages, big_endian=True, version=1, encoding="cp932")
+
+Without ``encoding``, strings are kept as stored: such a file still loads and saves unchanged,
+but reading a string that is not valid UTF-8 raises ``UnicodeDecodeError``, and
+:func:`oead.byml.to_text` raises ``RuntimeError``.
+
+Errors raised when converting:
+
+* ``LookupError``: unknown encoding, or a codec that is not a text encoding (e.g. ``"hex"``).
+* ``UnicodeDecodeError`` / ``UnicodeEncodeError``: a string cannot be converted.
+* ``ValueError``: two keys of a hash become identical after conversion, or an encoded string
+  contains a zero byte (BYML strings end at the first zero byte, so UTF-16 and UTF-32 cannot be used).
+
+Conversion is not always byte-exact: some cp932 characters have more than one byte code
+(e.g. ``87 90`` and ``81 E0`` both mean "≒"), and writing always uses the same one.
+
 Reference
 =========
 
