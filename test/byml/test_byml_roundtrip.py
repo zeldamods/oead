@@ -45,3 +45,15 @@ def test_byml_roundtrip_text_to_bin(file):
     serialized = oead.byml.to_binary(data, big_endian=False, version=2)
     data2 = oead.byml.from_binary(serialized)
     assert data == data2
+
+
+def test_byml_union_aliases():
+    data = oead.byml.from_text("{a: [1, 2.0, null, text, true], b: {c: !u 0x1}}")
+
+    assert isinstance(data, oead.byml.HashNode)
+    assert isinstance(data["a"], oead.byml.ArrayNode)
+    assert all(isinstance(node, oead.byml.ContainerNode) for node in data.values())
+    assert all(isinstance(node, oead.byml.ValueNode) for node in data["a"])
+    assert not isinstance(data["a"], oead.byml.ValueNode)
+    assert isinstance({}, oead.byml.Byml)
+    assert not isinstance({}, oead.byml.Node)

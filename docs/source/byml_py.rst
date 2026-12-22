@@ -93,6 +93,34 @@ Reference
 
     Binary data (``data``) that is stored at an offset that is a multiple of ``alignment``.
 
+The following unions can be used in type annotations and ``isinstance`` checks:
+
+.. data:: oead.byml.Byml
+
+    Anything that can be stored in a document or passed to the functions below: a
+    :data:`oead.byml.Node`, or a ``bytes``, ``list`` or ``dict`` that is converted to one.
+
+.. data:: oead.byml.Node
+
+    Anything that can be read from a document: a :data:`oead.byml.ContainerNode` or a
+    :data:`oead.byml.ValueNode`.
+
+.. data:: oead.byml.ContainerNode
+
+    An :data:`oead.byml.ArrayNode` or a :data:`oead.byml.HashNode`.
+
+.. data:: oead.byml.ArrayNode
+
+    :class:`oead.byml.Array` or :class:`oead.byml.MonoTypedArray`.
+
+.. data:: oead.byml.HashNode
+
+    Any of the hash types, ordered or not.
+
+.. data:: oead.byml.ValueNode
+
+    Any type that is not a container: ``None``, strings, binary data, booleans and numbers.
+
 .. autofunction:: oead.byml.from_binary
 
     See also :cpp:type:`oead::Byml::FromBinary`

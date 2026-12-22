@@ -213,6 +213,30 @@ static auto MakeEncoder(const std::string& encoding) {
   };
 }
 
+/// Exposes unions of the node types so that they can be used in annotations and isinstance checks.
+static void BindUnionAliases(py::module& parent, py::module& m) {
+  const auto builtin = [](PyTypeObject& type) {
+    return py::reinterpret_borrow<py::object>(reinterpret_cast<PyObject*>(&type));
+  };
+
+  const py::object array_node = m.attr("Array") | m.attr("MonoTypedArray");
+  const py::object hash_node = m.attr("Hash") | m.attr("OrderedHash") | m.attr("Hash32") |
+                               m.attr("Hash64") | m.attr("OrderedHash32") | m.attr("OrderedHash64");
+  const py::object container_node = array_node | hash_node;
+  const py::object value_node =
+      builtin(PyUnicode_Type) | parent.attr("Bytes") | m.attr("AlignedBinary") |
+      builtin(PyBool_Type) | parent.attr("S32") | parent.attr("F32") | parent.attr("U32") |
+      parent.attr("S64") | parent.attr("U64") | parent.attr("F64") | py::none();
+  const py::object node = container_node | value_node;
+
+  m.attr("ArrayNode") = array_node;
+  m.attr("HashNode") = hash_node;
+  m.attr("ContainerNode") = container_node;
+  m.attr("ValueNode") = value_node;
+  m.attr("Node") = node;
+  m.attr("Byml") = node | builtin(PyBytes_Type) | builtin(PyList_Type) | builtin(PyDict_Type);
+}
+
 void BindByml(py::module& parent) {
   auto m = parent.def_submodule("byml");
 
@@ -314,5 +338,7 @@ void BindByml(py::module& parent) {
   BindMap<Byml::Hash64>(m, "Hash64");
   BindMap<Byml::OrderedHash32>(m, "OrderedHash32");
   BindMap<Byml::OrderedHash64>(m, "OrderedHash64");
+
+  BindUnionAliases(parent, m);
 }
 }  // namespace oead::bind
