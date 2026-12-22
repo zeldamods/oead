@@ -41,6 +41,10 @@ GET_RE = re.compile(
     r"^( +)def get\(self, key: (.+), default: typing\.Any = None\) -> typing\.Any:$"
 )
 VIEW_RE = re.compile(r"^( +def (keys|values|items)\(self\) -> typing\.\w+View):$")
+UNION_ALIAS_RE = re.compile(
+    r"^(\w+): (?:typing\.Union|types\.UnionType)  # value = (.+)$", re.MULTILINE
+)
+UNION_RE = re.compile(r"[\w.]+(?: \| [\w.]+)+")
 VALUE_SETTER_RE = re.compile(r"^ +def v\(self, \w+: (.+)\) -> None:$", re.MULTILINE)
 
 
@@ -165,11 +169,51 @@ def widen_parameter_values(text: str, rewrites: Rewrites) -> str:
     return add_declaration(text, f"{alias}: typing.TypeAlias = {match.group(1)}")
 
 
-def postprocess(text: str, is_root: bool, rewrites: Rewrites) -> str:
+def use_union_aliases(text: str, module: str, rewrites: Rewrites) -> str:
+    """Declare the unions that the module exports as type aliases and use them in signatures."""
+    rewrites.count("union alias", 0)
+    rewrites.count("union alias use", 0)
+    rewrites.count("Byml argument", 0)
+    aliases = {
+        name: value.replace(f"oead.{module}.", "").split(" | ")
+        for name, value in UNION_ALIAS_RE.findall(text)
+    }
+    if not aliases:
+        return text
+
+    def shorten(members: list[str]) -> str:
+        for name in sorted(aliases, key=lambda name: len(aliases[name]), reverse=True):
+            if set(aliases[name]) < set(members):
+                rest = [member for member in members if member not in aliases[name]]
+                return f"{name} | {shorten(rest)}"
+            if set(aliases[name]) == set(members):
+                return name
+        return " | ".join(members)
+
+    def use(match: re.Match[str]) -> str:
+        shortened = shorten(match.group(0).split(" | "))
+        rewrites.count("union alias use", shortened != match.group(0))
+        return shortened
+
+    def declare(match: re.Match[str]) -> str:
+        name = match.group(1)
+        members = aliases.pop(name)
+        value = shorten(members)
+        aliases[name] = members
+        rewrites.count("union alias")
+        return f"{name}: typing.TypeAlias = {value}"
+
+    # These take a py::handle to avoid copies, so their signatures accept anything.
+    text = rewrites.sub("Byml argument", r"(?<=\(data: )typing\.Any\b", "Byml", text)
+    text = DEF_RE.sub(lambda match: UNION_RE.sub(use, match.group(0)), text)
+    return UNION_ALIAS_RE.sub(declare, text)
+
+
+def postprocess(text: str, module: str, rewrites: Rewrites) -> str:
     # pybind11-stubgen drops the map view classes but only rewrites references to them
     # in the root module.
     text = rewrites.sub("view class", r"\boead\.(Keys|Values|Items)View\b", r"typing.\1View", text)
-    if is_root:
+    if module == "__init__":
         # It also qualifies some names in the root module with the package's own name
         # without importing it.
         text = rewrites.sub("root qualification", r"\boead\.(?=[A-Z])", "", text)
@@ -180,6 +224,7 @@ def postprocess(text: str, is_root: bool, rewrites: Rewrites) -> str:
     text = split_widenable_attributes(text, rewrites)
     text = widen_parameters(text, rewrites, "implicit conversion", IMPLICIT_CONVERSIONS)
     text = widen_parameter_values(text, rewrites)
+    text = use_union_aliases(text, module, rewrites)
 
     text = rewrites.sub(
         "__buffer__",
@@ -223,7 +268,7 @@ def generate(out_dir: Path) -> Path:
 
     rewrites = Rewrites()
     for stub in generated.glob("*.pyi"):
-        stub.write_text(postprocess(stub.read_text(), stub.name == "__init__.pyi", rewrites))
+        stub.write_text(postprocess(stub.read_text(), stub.stem, rewrites))
     if unapplied := rewrites.unapplied():
         sys.exit(
             "These rewrites matched nothing; has the pybind11-stubgen output format changed? "
